@@ -1,0 +1,10 @@
+# Tiny config for end-to-end smoke testing — used by tests, not for real sweeps.
+defaults:
+  steps: 8
+  log_every: 1
+  trainer: trainers/multimodal_train.py
+  step_seconds: 0.02
+
+variants:
+  - {name: smoke-a, model: test/a, batch_size: 4, lr: 1.0e-4, seed: 0}
+  - {name: smoke-b, model: test/b, batch_size: 2, lr: 5.0e-5, seed: 1}

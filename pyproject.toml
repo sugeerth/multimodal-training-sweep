@@ -1,0 +1,16 @@
+[project]
+name = "multimodal-orchestrator"
+version = "0.1.0"
+description = "Parallel training orchestrator for laptop-fittable multimodal LLMs"
+requires-python = ">=3.10"
+dependencies = [
+    "pyyaml>=6.0",
+    "matplotlib>=3.7",
+    "anthropic>=0.40.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
