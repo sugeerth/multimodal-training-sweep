@@ -111,69 +111,77 @@ def _summarize(conn) -> tuple[list[RunSummary], dict[str, list[dict]]]:
 
 # ---------- plots ----------
 
+def _save_metric_plot(
+    series: dict[str, list[dict]],
+    metric: str,
+    ylabel: str,
+    title: str,
+    out_path: Path,
+) -> None:
+    """Plot one per-variant metric series (e.g. "loss" or "accuracy").
+
+    Only points where the metric is present are plotted, so the terminal
+    "end" row (step but no loss/accuracy) is skipped automatically.
+    """
+    fig, ax = plt.subplots(figsize=(8, 5))
+    plotted = False
+    for name, points in series.items():
+        xs = [p["step"] for p in points if p[metric] is not None]
+        ys = [p[metric] for p in points if p[metric] is not None]
+        if xs:
+            ax.plot(xs, ys, label=name, linewidth=1.5)
+            plotted = True
+    ax.set_xlabel("Step")
+    ax.set_ylabel(ylabel)
+    ax.set_title(title)
+    if plotted:
+        ax.legend()
+    ax.grid(True, alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=120)
+    plt.close(fig)
+
+
 def _save_plots(series: dict[str, list[dict]], out_dir: Path) -> None:
-    # Loss
-    fig, ax = plt.subplots(figsize=(8, 5))
-    plotted = False
-    for name, points in series.items():
-        steps = [p["step"] for p in points if p["loss"] is not None]
-        losses = [p["loss"] for p in points if p["loss"] is not None]
-        if steps:
-            ax.plot(steps, losses, label=name, linewidth=1.5)
-            plotted = True
-    ax.set_xlabel("Step")
-    ax.set_ylabel("Loss")
-    ax.set_title("Training loss per variant")
-    if plotted:
-        ax.legend()
-    ax.grid(True, alpha=0.3)
-    fig.tight_layout()
-    fig.savefig(out_dir / "loss.png", dpi=120)
-    plt.close(fig)
-
-    # Accuracy
-    fig, ax = plt.subplots(figsize=(8, 5))
-    plotted = False
-    for name, points in series.items():
-        steps = [p["step"] for p in points if p["accuracy"] is not None]
-        accs = [p["accuracy"] for p in points if p["accuracy"] is not None]
-        if steps:
-            ax.plot(steps, accs, label=name, linewidth=1.5)
-            plotted = True
-    ax.set_xlabel("Step")
-    ax.set_ylabel("Accuracy")
-    ax.set_title("Validation accuracy per variant")
-    if plotted:
-        ax.legend()
-    ax.grid(True, alpha=0.3)
-    fig.tight_layout()
-    fig.savefig(out_dir / "accuracy.png", dpi=120)
-    plt.close(fig)
+    _save_metric_plot(series, "loss", "Loss", "Training loss per variant",
+                      out_dir / "loss.png")
+    _save_metric_plot(series, "accuracy", "Accuracy", "Validation accuracy per variant",
+                      out_dir / "accuracy.png")
 
 
-# ---------- markdown table ----------
+# ---------- comparison table ----------
+
+# Column order is shared by the markdown and HTML renderers below; keep
+# _TABLE_HEADERS and _row_cells() in lock-step so the two tables never diverge.
+_TABLE_HEADERS = [
+    "variant", "status", "attempts", "interventions",
+    "steps", "best_loss", "final_loss", "best_acc", "final_acc",
+]
+
+
+def _row_cells(s: RunSummary) -> list:
+    """Per-row cell values in the same order as _TABLE_HEADERS."""
+    return [
+        s.name, s.status, s.attempts, s.interventions,
+        s.steps_completed, s.best_loss, s.final_loss,
+        s.best_accuracy, s.final_accuracy,
+    ]
+
+
+def _fmt_cell(v) -> str:
+    """Render a cell value: floats to 4dp, None as an em dash, else str()."""
+    if v is None:
+        return "—"
+    if isinstance(v, float):
+        return f"{v:.4f}"
+    return str(v)
+
 
 def _markdown_table(summaries: list[RunSummary]) -> str:
-    headers = [
-        "variant", "status", "attempts", "interventions",
-        "steps", "best_loss", "final_loss", "best_acc", "final_acc",
-    ]
-    lines = ["| " + " | ".join(headers) + " |",
-             "|" + "|".join(["---"] * len(headers)) + "|"]
-
-    def fmt(v):
-        if v is None:
-            return "—"
-        if isinstance(v, float):
-            return f"{v:.4f}"
-        return str(v)
-
+    lines = ["| " + " | ".join(_TABLE_HEADERS) + " |",
+             "|" + "|".join(["---"] * len(_TABLE_HEADERS)) + "|"]
     for s in summaries:
-        lines.append("| " + " | ".join(fmt(x) for x in [
-            s.name, s.status, s.attempts, s.interventions,
-            s.steps_completed, s.best_loss, s.final_loss,
-            s.best_accuracy, s.final_accuracy,
-        ]) + " |")
+        lines.append("| " + " | ".join(_fmt_cell(x) for x in _row_cells(s)) + " |")
     return "\n".join(lines)
 
 
@@ -285,25 +293,21 @@ _HTML_TEMPLATE = """<!doctype html>
 """
 
 
+def _fmt_cell_html(v) -> str:
+    """Like _fmt_cell but HTML-escapes string values (floats/None are safe)."""
+    if v is None:
+        return "—"
+    if isinstance(v, float):
+        return f"{v:.4f}"
+    return html.escape(str(v))
+
+
 def _markdown_table_to_html(summaries: list[RunSummary]) -> str:
-    headers = [
-        "variant", "status", "attempts", "interventions",
-        "steps", "best_loss", "final_loss", "best_acc", "final_acc",
-    ]
-    head = "<thead><tr>" + "".join(f"<th>{h}</th>" for h in headers) + "</tr></thead>"
+    head = "<thead><tr>" + "".join(f"<th>{h}</th>" for h in _TABLE_HEADERS) + "</tr></thead>"
     rows = []
     for s in summaries:
-        def fmt(v):
-            if v is None:
-                return "—"
-            if isinstance(v, float):
-                return f"{v:.4f}"
-            return html.escape(str(v))
-        rows.append("<tr>" + "".join(f"<td>{fmt(x)}</td>" for x in [
-            s.name, s.status, s.attempts, s.interventions,
-            s.steps_completed, s.best_loss, s.final_loss,
-            s.best_accuracy, s.final_accuracy,
-        ]) + "</tr>")
+        cells = "".join(f"<td>{_fmt_cell_html(x)}</td>" for x in _row_cells(s))
+        rows.append("<tr>" + cells + "</tr>")
     return f"<table>{head}<tbody>{''.join(rows)}</tbody></table>"
 
 
